@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NAME_KEY, chatTitle, namedChats, fetchCharacterChats } from '../named-chats.js';
+import { NAME_KEY, NAME_OWNER_KEY, chatTitle, namedChats, fetchCharacterChats } from '../named-chats.js';
+
+test('copied metadata does not name a branch or grandchild; explicit branch names work', () => {
+    const parent = { [NAME_KEY]: 'Родитель', [NAME_OWNER_KEY]: 'parent' };
+    const child = { ...parent, main_chat: 'parent' };
+    assert.equal(chatTitle(parent, 'parent'), 'Родитель');
+    assert.equal(chatTitle(child, 'child'), '');
+    child[NAME_KEY] = 'Своя история';
+    child[NAME_OWNER_KEY] = 'child';
+    assert.equal(chatTitle(child, 'child'), 'Своя история');
+    assert.equal(chatTitle({ ...child, main_chat: 'child' }, 'grandchild'), '');
+    assert.equal(chatTitle(parent, 'copy'), '');
+    assert.deepEqual(namedChats([
+        { file_name: 'parent.jsonl', chat_metadata: parent },
+        { file_name: 'child.jsonl', chat_metadata: child },
+        { file_name: 'grandchild.jsonl', chat_metadata: { ...child, main_chat: 'child' } },
+    ]).map(chat => chat.id).sort(), ['child', 'parent']);
+});
+
+test('legacy root keeps its name, legacy branch inheritance is hidden', () => {
+    const legacy = { [NAME_KEY]: 'Старое имя' };
+    assert.equal(chatTitle(legacy, 'parent'), 'Старое имя');
+    assert.equal(chatTitle({ ...legacy, main_chat: 'parent' }, 'branch'), '');
+});
 
 test('only explicitly named chats appear; default filenames are not names', () => {
     assert.deepEqual(namedChats([

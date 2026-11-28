@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { NAME_KEY, initializeNamedChats } from '../named-chats.js';
+import { NAME_KEY, NAME_OWNER_KEY, initializeNamedChats } from '../named-chats.js';
 
 async function setup(t) {
     const dom = new JSDOM('<body><div><a id="option_select_chat">Все чаты</a></div><form><div id="hidden-divs"></div></form></body>');
@@ -12,7 +12,7 @@ async function setup(t) {
         eventTypes: { CHAT_CHANGED: 'chat', GENERATION_STARTED: 'start', GENERATION_ENDED: 'end' },
         eventSource: { on: (name, handler) => events.set(name, handler) },
         getRequestHeaders: () => ({}),
-        saveMetadata: async () => { stored[0].chat_metadata = structuredClone(context.chatMetadata); },
+        saveMetadata: async () => { stored.find(chat => chat.file_name === `${context.chatId}.jsonl`).chat_metadata = structuredClone(context.chatMetadata); },
         saveChat: async () => {},
         openCharacterChat: async id => { context.chatId = id; events.get('chat')(); },
     };
@@ -36,6 +36,30 @@ async function setup(t) {
 }
 
 const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test('opening a branch shows no inherited name; explicitly naming it preserves parent', async t => {
+    const { document, context, stored, events } = await setup(t);
+    const parent = { [NAME_KEY]: 'Родитель', [NAME_OWNER_KEY]: 'one' };
+    stored[0].chat_metadata = structuredClone(parent);
+    context.chatId = 'two';
+    context.chatMetadata = { ...parent, main_chat: 'one' };
+    stored[1].chat_metadata = structuredClone(context.chatMetadata);
+    events.get('chat')();
+    assert.match(document.querySelector('.stcb-card-naming').textContent, /не задано/);
+    document.querySelector('#stcb-named-chats-menu').click();
+    await settle();
+    assert.equal(document.querySelectorAll('.stcb-named-row').length, 1);
+    clickText(document, 'Назвать текущий чат');
+    assert.equal(document.querySelector('dialog input').value, '');
+    document.querySelector('dialog input').value = 'Ветка';
+    clickText(document, 'Сохранить');
+    await settle();
+    assert.deepEqual(stored[0].chat_metadata, parent);
+    assert.equal(stored[1].chat_metadata[NAME_OWNER_KEY], 'two');
+    document.querySelector('#stcb-named-chats-menu').click();
+    await settle();
+    assert.equal(document.querySelectorAll('.stcb-named-row').length, 2);
+});
 function clickText(document, text) {
     const target = [...document.querySelectorAll('dialog button')].find(button => button.textContent === text);
     assert.ok(target, `Button exists: ${text}`);

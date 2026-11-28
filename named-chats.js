@@ -1,18 +1,27 @@
 export const NAME_KEY = 'stcb_chat_name';
+export const NAME_OWNER_KEY = 'stcb_chat_name_owner';
 
-export function chatTitle(metadata) {
+export function chatTitle(metadata, chatId) {
+    // Branches copy metadata. A title belongs only to the chat explicitly named.
+    if (metadata?.[NAME_OWNER_KEY] !== undefined) {
+        if (metadata[NAME_OWNER_KEY] !== chatId) return '';
+    } else if (metadata?.main_chat) {
+        // Legacy branches have no provenance: never present inherited titles.
+        return '';
+    }
     return typeof metadata?.[NAME_KEY] === 'string' ? metadata[NAME_KEY].trim() : '';
 }
 
 export function namedChats(data) {
     if (!data || typeof data !== 'object' || data.error) throw new Error('Не удалось загрузить чаты персонажа.');
     return Object.values(data)
-        .filter(chat => typeof chat?.file_name === 'string' && chatTitle(chat.chat_metadata))
+        .filter(chat => typeof chat?.file_name === 'string')
         .map(chat => ({
             id: chat.file_name.replace(/\.jsonl$/, ''),
-            title: chatTitle(chat.chat_metadata),
+            title: chatTitle(chat.chat_metadata, chat.file_name.replace(/\.jsonl$/, '')),
             preview: typeof chat.mes === 'string' ? chat.mes : '',
         }))
+        .filter(chat => chat.title)
         .sort((a, b) => a.title.localeCompare(b.title, 'ru', { numeric: true }));
 }
 
@@ -111,7 +120,7 @@ export function initializeNamedChats() {
         const input = element('input', '', 'text_pole');
         input.type = 'text';
         input.maxLength = 160;
-        input.value = chatTitle(selected.context.chatMetadata);
+        input.value = chatTitle(selected.context.chatMetadata, selected.id);
         input.placeholder = 'Например: Поездка к морю';
         label.append(input);
         const status = element('p');
@@ -144,14 +153,20 @@ export function initializeNamedChats() {
             const current = SillyTavern.getContext();
             const metadata = current.chatMetadata;
             const previous = metadata[NAME_KEY];
-            if (title) metadata[NAME_KEY] = title;
-            else delete metadata[NAME_KEY];
+            const previousOwner = metadata[NAME_OWNER_KEY];
+            if (title) {
+                metadata[NAME_KEY] = title;
+                metadata[NAME_OWNER_KEY] = selected.id;
+            } else {
+                delete metadata[NAME_KEY];
+                delete metadata[NAME_OWNER_KEY];
+            }
             try {
                 await current.saveMetadata();
                 // ST can swallow save errors: read back before reporting success.
                 const chats = await fetchCharacterChats(current, selected.avatar);
                 const saved = chats.find(chat => chat.file_name === `${selected.id}.jsonl`);
-                if (!saved || chatTitle(saved.chat_metadata) !== title) {
+                if (!saved || chatTitle(saved.chat_metadata, selected.id) !== title) {
                     throw new Error('Сохранение имени не подтверждено. Повторите попытку.');
                 }
                 updateCard();
@@ -159,6 +174,8 @@ export function initializeNamedChats() {
             } catch (error) {
                 if (previous === undefined) delete metadata[NAME_KEY];
                 else metadata[NAME_KEY] = previous;
+                if (previousOwner === undefined) delete metadata[NAME_OWNER_KEY];
+                else metadata[NAME_OWNER_KEY] = previousOwner;
                 status.textContent = error.message;
             } finally {
                 saving = false;
@@ -274,10 +291,20 @@ export function initializeNamedChats() {
     function updateCard() {
         const current = selection();
         card.hidden = !current;
-        currentName.textContent = current ? `Имя чата: ${chatTitle(current.context.chatMetadata) || 'не задано'}` : '';
+        currentName.textContent = current ? `Имя чата: ${chatTitle(current.context.chatMetadata, current.id) || 'не задано'}` : '';
     }
     if (events.CHAT_CHANGED) context.eventSource.on(events.CHAT_CHANGED, () => {
         activeDialog?.close();
+        updateCard();
+    });
+    if (events.CHAT_RENAMED) context.eventSource.on(events.CHAT_RENAMED, async data => {
+        const current = selection();
+        if (!current || data.groupId || data.avatarId !== current.avatar) return;
+        const oldId = data.oldFileName?.replace(/\.jsonl$/, '');
+        const newId = data.newFileName?.replace(/\.jsonl$/, '');
+        if (current.id !== newId || current.context.chatMetadata[NAME_OWNER_KEY] !== oldId) return;
+        current.context.chatMetadata[NAME_OWNER_KEY] = newId;
+        await current.context.saveMetadata();
         updateCard();
     });
     updateCard();
