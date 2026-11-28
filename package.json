@@ -1,0 +1,6 @@
+{
+  "name": "st-copy-blocks",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

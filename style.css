@@ -1,0 +1,33 @@
+.stcb-block {
+    margin: 0.75em 0;
+    border: 1px solid var(--SmartThemeBorderColor, #666);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--SmartThemeBlurTintColor, #202024);
+}
+.stcb-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #666);
+    font-size: 0.85em;
+}
+.stcb-copy { margin: 0; width: auto; }
+.mes_text .stcb-content {
+    margin: 0;
+    padding: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: monospace;
+    color: inherit;
+    background: transparent;
+    user-select: text;
+}
+#stcb-settings { padding: 10px 0; }
+#stcb-settings summary { cursor: pointer; font-weight: bold; margin-bottom: 10px; }
+#stcb-settings label { display: block; margin: 8px 0; }
+#stcb-settings .checkbox_label { display: flex; }
+#stcb-settings .stcb-status { font-size: 0.9em; }

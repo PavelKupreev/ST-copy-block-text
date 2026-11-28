@@ -1,0 +1,10 @@
+{
+  "display_name": "Copy Blocks",
+  "loading_order": 100,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "ST Copy Blocks contributors",
+  "version": "1.0.0"
+}
