@@ -1,10 +1,10 @@
 {
-  "display_name": "Copy Blocks",
+  "display_name": "Copy Blocks & Named Chats",
   "loading_order": 100,
   "requires": [],
   "optional": [],
   "js": "index.js",
   "css": "style.css",
   "author": "ST Copy Blocks contributors",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

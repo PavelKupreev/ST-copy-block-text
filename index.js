@@ -1,4 +1,5 @@
 import { splitBlocks } from './parser.js';
+import { initializeNamedChats } from './named-chats.js';
 
 const KEY = 'st_copy_blocks';
 const defaults = { enabled: true, open: '<<<', close: '>>>' };
@@ -117,6 +118,7 @@ function scheduleRefresh() {
 }
 
 function initialize() {
+    initializeNamedChats();
     if (document.querySelector('#stcb-settings')) return;
     const container = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
     if (!container) return;
