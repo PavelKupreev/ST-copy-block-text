@@ -88,7 +88,7 @@ test('generation guard, character changes, and idempotent initialization', async
     assert.equal(document.querySelectorAll('#stcb-named-chats-menu').length, 1);
     document.querySelector('#stcb-named-chats-menu').click();
     await settle();
-    events.get('start')();
+    document.body.dataset.generating = 'true';
     document.querySelector('.stcb-named-row').click();
     assert.equal(context.chatId, 'one');
     assert.match(document.querySelector('[role="status"]').textContent, /генерации/);
@@ -97,4 +97,40 @@ test('generation guard, character changes, and idempotent initialization', async
     assert.equal(document.querySelector('dialog'), null);
     document.querySelector('#stcb-named-chats-menu').click();
     assert.match(document.querySelector('dialog').textContent, /Сначала откройте/);
+});
+
+test('dry-run start and stale streaming processor do not block naming or switching', async t => {
+    const { document, context, stored, events } = await setup(t);
+    events.get('start')?.('normal', {}, true);
+    context.streamingProcessor = { isFinished: false };
+    document.querySelector('#stcb-name-chat-menu').click();
+    document.querySelector('dialog input').value = 'После проверки промпта';
+    clickText(document, 'Сохранить');
+    await settle();
+    assert.equal(stored[0].chat_metadata[NAME_KEY], 'После проверки промпта');
+    document.querySelector('#stcb-named-chats-menu').click();
+    await settle();
+    [...document.querySelectorAll('.stcb-named-row')].find(row => row.textContent.includes('Второй')).click();
+    await settle();
+    assert.equal(context.chatId, 'two');
+});
+
+test('live generation and visible editing block, clearing them immediately unblocks', async t => {
+    const { document, stored } = await setup(t);
+    document.querySelector('#stcb-name-chat-menu').click();
+    document.querySelector('dialog input').value = 'Готово';
+    document.body.dataset.generating = 'true';
+    clickText(document, 'Сохранить');
+    assert.match(document.querySelector('[role="status"]').textContent, /генерации/);
+    delete document.body.dataset.generating;
+    const chat = document.createElement('div');
+    chat.id = 'chat';
+    chat.innerHTML = '<div><textarea class="edit_textarea"></textarea></div>';
+    document.body.append(chat);
+    clickText(document, 'Сохранить');
+    assert.match(document.querySelector('[role="status"]').textContent, /редактирование/);
+    chat.firstElementChild.style.display = 'none';
+    clickText(document, 'Сохранить');
+    await settle();
+    assert.equal(stored[0].chat_metadata[NAME_KEY], 'Готово');
 });

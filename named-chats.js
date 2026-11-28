@@ -58,15 +58,23 @@ export function initializeNamedChats() {
     if (document.querySelector('#stcb-named-chats-menu')) return;
     const anchor = document.querySelector('#option_select_chat');
     if (!anchor) return;
-    let generating = false;
     let activeDialog;
     const context = SillyTavern.getContext();
     const events = context.eventTypes ?? context.event_types;
 
-    function busy() {
-        const current = SillyTavern.getContext();
-        return generating || (current.streamingProcessor && !current.streamingProcessor.isFinished)
-            || Boolean(document.querySelector('#chat .edit_textarea'));
+    function busyReason() {
+        // ST sets/clears this in deactivateSendButtons/activateSendButtons.
+        // GENERATION_STARTED also fires for dry runs and early-aborted requests;
+        // neither that event nor a retained streamingProcessor proves activity.
+        if (document.body.dataset.generating === 'true') return 'Дождитесь конца генерации.';
+        const editing = [...document.querySelectorAll('#chat .edit_textarea')].some(editor => {
+            for (let node = editor; node; node = node.parentElement) {
+                const style = document.defaultView.getComputedStyle(node);
+                if (node.hidden || style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return false;
+            }
+            return true;
+        });
+        return editing ? 'Завершите редактирование сообщения.' : '';
     }
 
     function createDialog(title) {
@@ -120,8 +128,9 @@ export function initializeNamedChats() {
                 status.textContent = 'Открытый чат изменился. Откройте это окно заново.';
                 return;
             }
-            if (busy()) {
-                status.textContent = 'Дождитесь конца генерации и завершите редактирование сообщения.';
+            const blockedReason = busyReason();
+            if (blockedReason) {
+                status.textContent = blockedReason;
                 return;
             }
             const title = clear ? '' : input.value.trim();
@@ -197,8 +206,9 @@ export function initializeNamedChats() {
                         status.textContent = 'Открытый чат изменился. Откройте список заново.';
                         return;
                     }
-                    if (busy()) {
-                        status.textContent = 'Дождитесь конца генерации и завершите редактирование сообщения.';
+                    const blockedReason = busyReason();
+                    if (blockedReason) {
+                        status.textContent = blockedReason;
                         return;
                     }
                     if (chat.id === selected.id) return dialog.close();
@@ -270,9 +280,5 @@ export function initializeNamedChats() {
         activeDialog?.close();
         updateCard();
     });
-    if (events.GENERATION_STARTED) context.eventSource.on(events.GENERATION_STARTED, () => { generating = true; });
-    for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED']) {
-        if (events[name]) context.eventSource.on(events[name], () => { generating = false; });
-    }
     updateCard();
 }
