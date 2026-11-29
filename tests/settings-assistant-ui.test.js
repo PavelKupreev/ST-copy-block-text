@@ -173,3 +173,21 @@ test('highlight proposals need apply; manual controls update, disable and delete
     assert.equal(state.highlights.length, 0);
     assert.equal(state.history.at(-1).actions[0].status, 'pending');
 });
+
+test('regex editor rejects invalid syntax and saves a working pattern', async t => {
+    const { document, state } = setup(t);
+    await ask(document);
+    const row = document.querySelector('.stcb-assistant-highlights .stcb-highlight-rule');
+    const regex = row.querySelector('[name="regex"]');
+    regex.checked = true;
+    regex.dispatchEvent(new document.defaultView.Event('change'));
+    assert.equal(row.querySelector('[name="wholeWord"]').checked, false);
+    row.querySelector('[name="text"]').value = '[';
+    row.querySelector('button').click();
+    assert.equal(state.highlights.length, 0);
+    assert.match(row.textContent, /Ошибка регулярного выражения/);
+    row.querySelector('[name="text"]').value = 'магия|опасность';
+    row.querySelector('button').click();
+    assert.equal(state.highlights[0].regex, true);
+    assert.equal(state.highlights[0].wholeWord, false);
+});

@@ -3,19 +3,27 @@ const cache = new WeakMap();
 
 export function validateHighlight(rule) {
     if (!rule || typeof rule !== 'object' || Array.isArray(rule)
-        || Object.keys(rule).some(key => !['text', 'color', 'caseSensitive', 'wholeWord', 'enabled'].includes(key))) throw new Error('Некорректные параметры подсветки.');
+        || Object.keys(rule).some(key => !['text', 'color', 'caseSensitive', 'wholeWord', 'enabled', 'regex'].includes(key))) throw new Error('Некорректные параметры подсветки.');
     if (typeof rule.text !== 'string' || !rule.text.trim() || rule.text.length > 200) throw new Error('Слово или фраза: от 1 до 200 символов.');
     if (typeof rule.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(rule.color)) throw new Error('Цвет подсветки: #RRGGBB.');
-    for (const key of ['caseSensitive', 'wholeWord', 'enabled']) {
+    for (const key of ['caseSensitive', 'wholeWord', 'enabled', 'regex']) {
         if (rule[key] !== undefined && typeof rule[key] !== 'boolean') throw new Error(`${key}: требуется true или false.`);
     }
-    return { text: rule.text, color: rule.color, caseSensitive: rule.caseSensitive ?? false, wholeWord: rule.wholeWord ?? true, enabled: rule.enabled ?? true };
+    if (rule.regex) {
+        try { new RegExp(rule.text, rule.caseSensitive ? 'gu' : 'giu'); }
+        catch (error) { throw new Error(`Ошибка регулярного выражения: ${error.message}`); }
+    }
+    return { text: rule.text, color: rule.color, regex: rule.regex ?? false, caseSensitive: rule.caseSensitive ?? false, wholeWord: rule.wholeWord ?? !rule.regex, enabled: rule.enabled ?? true };
+}
+
+export function sameHighlightRule(a, b) {
+    return a.text === b.text && Boolean(a.regex) === Boolean(b.regex);
 }
 
 export function saveHighlight(state, rule) {
     const validated = validateHighlight(rule);
     state.highlights ??= [];
-    const index = state.highlights.findIndex(item => item.text === validated.text);
+    const index = state.highlights.findIndex(item => sameHighlightRule(item, validated));
     if (index < 0) {
         if (state.highlights.length >= 100) throw new Error('Можно сохранить до 100 правил подсветки.');
         state.highlights.push(validated);
@@ -34,8 +42,10 @@ export function highlightMatches(text, rules) {
         let rule;
         try { rule = validateHighlight(raw); } catch { continue; }
         if (!rule.enabled) continue;
-        const pattern = new RegExp(rule.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), rule.caseSensitive ? 'gu' : 'giu');
+        const pattern = new RegExp(rule.regex ? rule.text : rule.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), rule.caseSensitive ? 'gu' : 'giu');
         for (const match of text.matchAll(pattern)) {
+            // Anchors/lookarounds may match an empty string: there is nothing to paint.
+            if (!match[0].length) continue;
             const start = match.index;
             const end = start + match[0].length;
             const before = Array.from(text.slice(Math.max(0, start - 2), start)).at(-1);

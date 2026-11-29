@@ -5,6 +5,29 @@ import { highlightMatches, highlightMessage, validateHighlight, saveHighlight } 
 import { applyAssistantAction, assistantState, buildAssistantMessages } from '../assistant-core.js';
 
 const rule = (text, extra = {}) => ({ text, color: '#ff0000', ...extra });
+test('regex alternation, captures, Unicode, case and zero-length matches', () => {
+    const text = 'Опасность опасности магия 123';
+    const matches = highlightMatches(text, [rule('опасност[ьи]|магия|\\d+', { regex: true })]);
+    assert.deepEqual(matches.map(match => text.slice(match.start, match.end)), ['Опасность', 'опасности', 'магия', '123']);
+    assert.equal(highlightMatches('МАГИЯ магия', [rule('маг(ия)', { regex: true, caseSensitive: true })]).length, 1);
+    assert.equal(highlightMatches('антимагия', [rule('магия', { regex: true })]).length, 1);
+    assert.equal(highlightMatches('антимагия', [rule('магия', { regex: true, wholeWord: true })]).length, 0);
+    assert.equal(highlightMatches('абв', [rule('(?=.)', { regex: true })]).length, 0);
+    assert.equal(highlightMatches('абв 123', [rule('\\p{L}+', { regex: true })]).length, 1);
+    assert.throws(() => validateHighlight(rule('[', { regex: true })), /Ошибка регулярного выражения/);
+    assert.throws(() => validateHighlight(rule('x', { regex: 'true' })));
+});
+
+test('literal and regex rules with same text coexist and legacy rules remain literal', () => {
+    const state = { highlights: [rule('a+b')] };
+    saveHighlight(state, rule('a+b', { regex: true }));
+    assert.equal(state.highlights.length, 2);
+    saveHighlight(state, rule('a+b', { regex: true, color: '#123456' }));
+    assert.equal(state.highlights.length, 2);
+    assert.equal(state.highlights[0].color, '#ff0000');
+    const matches = highlightMatches('a+b aaab', state.highlights);
+    assert.deepEqual(matches.map(match => match.color), ['#ff0000', '#123456']);
+});
 test('Cyrillic word boundaries, case, literals and overlapping phrases', () => {
     assert.equal(highlightMatches('Магия, магия! магиям антимагия', [rule('магия')]).length, 2);
     assert.equal(highlightMatches('Магия магия', [rule('магия', { caseSensitive: true })]).length, 1);
