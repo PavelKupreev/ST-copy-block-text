@@ -72,3 +72,36 @@
 .stcb-card-naming > span { display: block; overflow-wrap: anywhere; }
 .stcb-card-naming .menu_button { display: inline-block; width: auto; }
 .stcb-card-naming[hidden] { display: none; }
+
+#stcb-assistant-settings { padding: 10px 0; }
+#stcb-assistant-settings summary { font-weight: bold; cursor: pointer; }
+#stcb-assistant-settings .menu_button { display: inline-block; width: auto; }
+.stcb-assistant {
+    width: min(850px, 94vw);
+    color: #ececf1;
+    background: #202126;
+    font-size: 15px;
+}
+.stcb-assistant-history {
+    height: min(46vh, 480px);
+    min-height: 180px;
+    overflow: auto;
+    margin: 12px 0;
+    padding: 8px;
+    background: #17181c;
+    border-radius: 8px;
+}
+.stcb-assistant-message { padding: 12px; margin-bottom: 10px; border: 1px solid #454650; border-radius: 8px; }
+.stcb-assistant-user { border-left: 3px solid #92b4fa; }
+.stcb-assistant-text { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; font-family: inherit; }
+.stcb-assistant-proposal { padding: 10px; margin-top: 10px; border: 1px solid #555866; border-radius: 6px; }
+.stcb-assistant-proposal .menu_button { display: inline-block; margin: 6px 6px 0 0; }
+.stcb-assistant-json { font-family: monospace; font-size: 13px; resize: vertical; }
+.stcb-assistant-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.stcb-assistant-tools input { width: 100px; }
+.stcb-assistant-input { resize: vertical; }
+.stcb-assistant-status { font-size: 0.9em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stcb-assistant summary { cursor: pointer; }
+.stcb-assistant .text_pole { background: #15161a; color: #ececf1; border-color: #555866; }
+.stcb-assistant .menu_button { background: #353844; color: #ececf1; border-color: #606575; }
+.stcb-assistant button:disabled { opacity: 0.5; cursor: wait; }

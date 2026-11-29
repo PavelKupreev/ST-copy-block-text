@@ -1,0 +1,270 @@
+import { assistantState, requestAssistant, validateAction, applyAssistantAction, renderAssistantTheme } from './assistant-core.js';
+
+function node(tag, text = '', className = '') {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    element.className = className;
+    return element;
+}
+
+function button(label, handler) {
+    const element = node('button', label, 'menu_button');
+    element.type = 'button';
+    element.addEventListener('click', handler);
+    return element;
+}
+
+const ACTION_LABELS = { theme: 'Оформление', character: 'Новый персонаж', function: 'Пользовательская функция' };
+
+export function initializeSettingsAssistant() {
+    if (document.getElementById('stcb-assistant-settings')) return;
+    const container = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
+    if (!container) return;
+    const context = () => SillyTavern.getContext();
+    const state = assistantState(context());
+    let requestPending = false;
+    let actionPending = false;
+    let dialog;
+    let view;
+    const persist = () => context().saveSettingsDebounced();
+    try { renderAssistantTheme(state, document); }
+    catch (error) { console.warn('[ST assistant] Invalid saved theme', error); }
+
+    function resetTheme() {
+        state.previousTheme = structuredClone(state.theme);
+        state.theme = {};
+        renderAssistantTheme(state, document);
+        persist();
+        view?.render();
+    }
+
+    const panel = node('details');
+    panel.id = 'stcb-assistant-settings';
+    panel.append(node('summary', 'AI-помощник SillyTavern'));
+    panel.append(node('p', 'Обсуждайте оформление, создавайте персонажей и свои функции. Изменения применяются только по кнопке.'));
+    panel.append(button('Открыть помощника', open), button('Сбросить оформление помощника', resetTheme));
+    container.append(panel);
+    const menuAnchor = document.querySelector('#option_select_chat');
+    if (menuAnchor) {
+        const item = node('a');
+        item.id = 'stcb-assistant-menu';
+        item.tabIndex = 0;
+        item.setAttribute('role', 'button');
+        item.append(node('i', '', 'fa-lg fa-solid fa-wand-magic-sparkles'), node('span', 'AI-помощник'));
+        item.addEventListener('click', open);
+        item.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
+        });
+        menuAnchor.after(item);
+    }
+
+    function open() {
+        if (dialog?.open) { dialog.focus(); return; }
+        dialog = node('dialog', '', 'stcb-dialog stcb-assistant');
+        dialog.id = 'stcb-assistant-dialog';
+        const openedDialog = dialog;
+        dialog.setAttribute('aria-label', 'AI-помощник SillyTavern');
+        const header = node('div', '', 'stcb-dialog-header');
+        header.append(node('h3', 'AI-помощник'), button('Закрыть', () => dialog.close()));
+        const connection = node('p', '', 'stcb-assistant-connection');
+        const history = node('div', '', 'stcb-assistant-history');
+        history.setAttribute('role', 'log');
+        history.setAttribute('aria-label', 'Переписка с помощником');
+        const functions = node('details', '', 'stcb-assistant-functions');
+        const tools = node('div', '', 'stcb-assistant-tools');
+        const undo = button('Отменить оформление', () => {
+            if (state.previousTheme === null) return;
+            state.theme = state.previousTheme;
+            state.previousTheme = null;
+            renderAssistantTheme(state, document);
+            persist();
+            render();
+        });
+        const clear = button('Очистить переписку', () => {
+            if (requestPending || actionPending) return;
+            state.history = [];
+            persist();
+            render();
+        });
+        tools.append(undo, button('Сбросить оформление', resetTheme), clear);
+        const label = node('label', 'Ваш запрос');
+        const input = node('textarea', '', 'text_pole stcb-assistant-input');
+        input.rows = 3;
+        input.maxLength = 16000;
+        input.placeholder = 'Сделай тёмно-синее оформление и увеличь шрифт…';
+        label.append(input);
+        const lengthLabel = node('label', 'Максимум токенов ответа ');
+        const length = node('input', '', 'text_pole');
+        length.type = 'number'; length.min = '256'; length.max = '8192'; length.step = '1';
+        length.value = String(state.responseLength);
+        lengthLabel.append(length);
+        const status = node('p', '', 'stcb-assistant-status');
+        status.setAttribute('role', 'status');
+        const send = button('Отправить', sendMessage);
+        const controls = node('div', '', 'stcb-assistant-tools');
+        controls.append(lengthLabel, send);
+        dialog.append(header, connection, tools, functions, history, label, controls, status);
+        document.body.append(dialog);
+        dialog.addEventListener('close', () => {
+            openedDialog.remove();
+            if (dialog === openedDialog) view = null;
+        }, { once: true });
+        view = { render, status };
+        render();
+        dialog.showModal();
+        input.focus();
+
+        function render() {
+            const current = context();
+            const provider = current.chatCompletionSettings?.chat_completion_source;
+            connection.textContent = `Текущее подключение: ${current.mainApi ?? 'SillyTavern'}${current.mainApi === 'openai' && provider ? ` / ${provider}` : ''}. Отдельная история помощника; RP-переписка в запрос не включается.`;
+            send.disabled = clear.disabled = input.disabled = length.disabled = requestPending || actionPending;
+            undo.disabled = state.previousTheme === null || actionPending;
+            status.textContent = requestPending ? 'Модель готовит ответ… Окно можно закрыть и открыть снова.' : '';
+            history.replaceChildren();
+            if (!state.history.length) {
+                history.append(node('p', 'Например: «Создай персонажа — библиотекаря фэнтезийного города» или «Добавь функцию, которая показывает случайную идею для сцены».'));
+            }
+            for (const entry of state.history) {
+                const message = node('article', '', `stcb-assistant-message stcb-assistant-${entry.role}`);
+                message.append(node('strong', entry.role === 'user' ? 'Вы' : 'Помощник'));
+                message.append(node('div', entry.content, 'stcb-assistant-text'));
+                if (entry.warning) message.append(node('p', entry.warning, 'stcb-assistant-status'));
+                for (const proposal of entry.actions ?? []) message.append(renderProposal(proposal));
+                history.append(message);
+            }
+            history.scrollTop = history.scrollHeight;
+            renderFunctions();
+        }
+
+        function renderProposal(proposal) {
+            const section = node('section', '', 'stcb-assistant-proposal');
+            section.append(node('strong', `${ACTION_LABELS[proposal.action.type] ?? 'Предложение'}: ${proposal.action.title}`));
+            const preview = node('details');
+            preview.open = proposal.status === 'pending';
+            preview.append(node('summary', 'Параметры изменения (можно отредактировать)'));
+            const editor = node('textarea', '', 'text_pole stcb-assistant-json');
+            editor.rows = 8;
+            editor.value = JSON.stringify(proposal.action.data, null, 2);
+            editor.setAttribute('aria-label', `Параметры: ${proposal.action.title}`);
+            editor.readOnly = proposal.status !== 'pending';
+            preview.append(editor);
+            section.append(preview);
+            if (proposal.action.type === 'function') section.append(node('small', '«Применить» сохраняет кнопку. Запуск кода — отдельно в «Мои функции». Совпадающее имя заменит сохранённую функцию.'));
+            if (proposal.action.type === 'theme') section.append(node('small', `Текущие настройки помощника: ${JSON.stringify(state.theme)}`));
+            const result = node('p', proposal.result ?? '', 'stcb-assistant-status');
+            result.setAttribute('role', 'status');
+            if (proposal.status === 'pending') {
+                const apply = button('Применить', async () => {
+                    if (actionPending || requestPending) return;
+                    let action;
+                    try { action = validateAction({ ...proposal.action, data: JSON.parse(editor.value) }); }
+                    catch (error) { result.textContent = `Проверьте параметры: ${error.message}`; return; }
+                    actionPending = true;
+                    proposal.action = action;
+                    // Persist intent before sending a mutation: interrupted requests are not retried silently.
+                    proposal.status = 'applying';
+                    proposal.result = 'Применяем…';
+                    persist();
+                    render();
+                    try {
+                        proposal.result = await applyAssistantAction(action, context(), state, document);
+                        proposal.status = 'applied';
+                    } catch (error) {
+                        proposal.status = 'failed';
+                        proposal.result = `Ошибка: ${error.message}. Если связь прервалась при создании персонажа, проверьте список персонажей перед повторным запросом.`;
+                    } finally {
+                        actionPending = false;
+                        persist();
+                        view?.render();
+                    }
+                });
+                const dismiss = button('Отклонить', () => {
+                    proposal.status = 'dismissed';
+                    proposal.result = 'Предложение отклонено.';
+                    persist(); render();
+                });
+                apply.disabled = dismiss.disabled = actionPending || requestPending;
+                section.append(apply, dismiss);
+            }
+            section.append(result);
+            return section;
+        }
+
+        function renderFunctions() {
+            functions.replaceChildren(node('summary', `Мои функции (${state.functions.length})`));
+            if (!state.functions.length) functions.append(node('p', 'Попросите помощника написать функцию на STscript.'));
+            for (const item of state.functions) {
+                const block = node('section', '', 'stcb-assistant-proposal');
+                block.append(node('strong', item.name), node('p', item.description));
+                const code = node('details');
+                code.append(node('summary', 'Код и запуск'));
+                const source = node('pre', item.script, 'stcb-assistant-text');
+                const output = node('p', '', 'stcb-assistant-status');
+                output.setAttribute('role', 'status');
+                const run = button('Выполнить в текущем чате', async () => {
+                    if (actionPending || requestPending) return;
+                    const current = context();
+                    if (document.body.dataset.generating === 'true') { output.textContent = 'Дождитесь конца генерации в чате.'; return; }
+                    if (!current.chatId) { output.textContent = 'Сначала откройте чат для выполнения функции.'; return; }
+                    if (typeof current.executeSlashCommandsWithOptions !== 'function') { output.textContent = 'В этой версии ST нет API запуска STscript.'; return; }
+                    actionPending = true;
+                    run.disabled = true;
+                    output.textContent = 'Выполняем…';
+                    try {
+                        const result = await current.executeSlashCommandsWithOptions(item.script, { handleParserErrors: false, handleExecutionErrors: false });
+                        if (result?.isError || result?.isAborted) throw new Error(result.errorMessage || result.abortReason || 'Выполнение прервано.');
+                        output.textContent = `Готово.${result?.pipe ? ` ${String(result.pipe)}` : ''}`;
+                    } catch (error) { output.textContent = `Ошибка: ${error.message}`; }
+                    finally { actionPending = false; run.disabled = false; }
+                });
+                run.disabled = actionPending || requestPending;
+                code.append(source, node('small', 'Команда выполнится в открытом RP-чате. Проверьте код перед запуском.'), run, output);
+                const remove = button('Удалить функцию', () => {
+                    if (actionPending) return;
+                    state.functions = state.functions.filter(saved => saved !== item);
+                    persist(); renderFunctions();
+                });
+                block.append(code, remove);
+                functions.append(block);
+            }
+        }
+
+        async function sendMessage() {
+            if (requestPending || actionPending || !input.value.trim()) return;
+            if (document.body.dataset.generating === 'true') { status.textContent = 'Дождитесь конца ответа в RP-чате.'; return; }
+            const limit = Number(length.value);
+            if (!Number.isInteger(limit) || limit < 256 || limit > 8192) { status.textContent = 'Максимум токенов: целое число от 256 до 8192.'; return; }
+            state.responseLength = limit;
+            state.history.push({ role: 'user', content: input.value.trim() });
+            state.history = state.history.slice(-40);
+            input.value = '';
+            requestPending = true;
+            persist(); render();
+            try {
+                const reply = await requestAssistant(context(), state);
+                state.history.push({ role: 'assistant', content: reply.message, warning: reply.warning,
+                    actions: reply.actions.map(action => ({ action, status: 'pending' })) });
+            } catch (error) {
+                state.history.push({ role: 'assistant', content: `Не удалось получить ответ: ${error?.message || String(error)}. Проверьте текущее подключение и напишите «Повтори последний запрос».`, actions: [] });
+            } finally {
+                requestPending = false;
+                persist();
+                view?.render();
+            }
+        }
+        input.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void sendMessage(); }
+        });
+    }
+
+    // A page reload can interrupt an in-flight mutation; don't offer an automatic retry.
+    for (const entry of state.history) {
+        for (const proposal of entry.actions ?? []) {
+            if (proposal.status === 'applying') {
+                proposal.status = 'failed';
+                proposal.result = 'Страница закрылась во время применения. Проверьте результат перед повторным запросом.';
+            }
+        }
+    }
+}
