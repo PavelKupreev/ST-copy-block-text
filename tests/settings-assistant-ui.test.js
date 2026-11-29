@@ -155,3 +155,21 @@ test('opens a separate page, reuses its tab and reports popup blocking', async t
     hostDocument.querySelector('#stcb-assistant-menu').click();
     assert.match(hostDocument.querySelector('#stcb-assistant-settings').textContent, /заблокировал/);
 });
+
+test('highlight proposals need apply; manual controls update, disable and delete the rule', async t => {
+    const { document, hostDocument, context, state } = setup(t);
+    context.generateRaw = async () => JSON.stringify({ message: 'Цвет слова', actions: [{ type: 'highlight', title: 'Магия', data: { text: 'магия', color: '#aa66ff' } }] });
+    await ask(document, 'Подсвети магию');
+    assert.equal(state.highlights.length, 0);
+    click(document, 'Применить');
+    await settle();
+    assert.equal(state.highlights.length, 1);
+    const row = hostDocument.querySelector('.stcb-highlight-rule');
+    row.querySelector('[name="enabled"]').checked = false;
+    row.querySelector('button').click();
+    assert.equal(state.highlights[0].enabled, false);
+    const remove = [...document.querySelector('.stcb-assistant-highlights').querySelectorAll('button')].find(button => button.textContent === 'Удалить правило');
+    remove.click();
+    assert.equal(state.highlights.length, 0);
+    assert.equal(state.history.at(-1).actions[0].status, 'pending');
+});

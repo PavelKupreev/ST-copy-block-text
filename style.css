@@ -124,3 +124,11 @@
 .stcb-assistant-page .menu_button { padding: 8px 12px; border: 1px solid #606575; border-radius: 6px; cursor: pointer; font: inherit; }
 .stcb-assistant-page label { display: block; }
 .stcb-assistant-page button:focus-visible, .stcb-assistant-page summary:focus-visible { outline: 2px solid #92b4fa; outline-offset: 2px; }
+
+#stcb-highlight-settings { padding: 10px 0; }
+#stcb-highlight-settings summary { cursor: pointer; font-weight: bold; }
+.stcb-highlight-rule { border: 1px solid #666; border-radius: 6px; padding: 10px; margin: 8px 0; }
+.stcb-highlight-rule label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 5px 0; }
+.stcb-highlight-rule input[type="text"] { flex: 1; min-width: 140px; }
+.stcb-highlight-rule input[type="checkbox"], .stcb-highlight-rule input[type="color"] { width: auto; }
+.stcb-highlight-rule .menu_button { display: inline-block; width: auto; margin: 4px; }

@@ -1,4 +1,6 @@
 import { assistantState, requestAssistant, validateAction, applyAssistantAction, renderAssistantTheme, reopenThemeProposals } from './assistant-core.js';
+import { HIGHLIGHTS_CHANGED, notifyHighlights } from './word-highlights.js';
+import { renderHighlightControls } from './highlight-controls.js';
 
 function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
@@ -14,7 +16,7 @@ function button(label, handler) {
     return element;
 }
 
-const ACTION_LABELS = { theme: 'Оформление', character: 'Новый персонаж', function: 'Пользовательская функция' };
+const ACTION_LABELS = { theme: 'Оформление', character: 'Новый персонаж', function: 'Пользовательская функция', highlight: 'Подсветка слов' };
 
 export function initializeSettingsAssistant() {
     if (document.getElementById('stcb-assistant-settings')) return;
@@ -53,6 +55,13 @@ export function initializeSettingsAssistant() {
     launchStatus.setAttribute('role', 'status');
     panel.append(launchStatus);
     container.append(panel);
+    const highlightPanel = node('details');
+    highlightPanel.id = 'stcb-highlight-settings';
+    container.append(highlightPanel);
+    const highlightsChanged = () => { persist(); notifyHighlights(hostDocument); };
+    const renderHostHighlights = () => renderHighlightControls(highlightPanel, state, highlightsChanged);
+    hostDocument.addEventListener(HIGHLIGHTS_CHANGED, () => { renderHostHighlights(); view?.render(); });
+    renderHostHighlights();
     const menuAnchor = document.querySelector('#option_select_chat');
     if (menuAnchor) {
         const item = node('a');
@@ -109,6 +118,7 @@ export function initializeSettingsAssistant() {
         history.setAttribute('role', 'log');
         history.setAttribute('aria-label', 'Переписка с помощником');
         const functions = node('details', '', 'stcb-assistant-functions');
+        const highlights = node('details', '', 'stcb-assistant-highlights');
         const tools = node('div', '', 'stcb-assistant-tools');
         const undo = button('Отменить оформление', () => {
             if (state.previousTheme === null) return;
@@ -142,7 +152,7 @@ export function initializeSettingsAssistant() {
         const send = button('Отправить', sendMessage);
         const controls = node('div', '', 'stcb-assistant-tools');
         controls.append(lengthLabel, send);
-        dialog.append(header, connection, tools, functions, history, label, controls, status);
+        dialog.append(header, connection, tools, functions, highlights, history, label, controls, status);
         document.getElementById('stcb-assistant-root').replaceChildren(dialog);
         document.defaultView.addEventListener('pagehide', () => {
             openedDialog.remove();
@@ -173,6 +183,7 @@ export function initializeSettingsAssistant() {
             }
             history.scrollTop = history.scrollHeight;
             renderFunctions();
+            renderHighlightControls(highlights, state, highlightsChanged);
         }
 
         function renderProposal(proposal) {

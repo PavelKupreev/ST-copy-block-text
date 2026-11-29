@@ -1,6 +1,7 @@
 import { splitBlocks } from './parser.js';
 import { initializeNamedChats } from './named-chats.js';
 import { initializeSettingsAssistant } from './settings-assistant.js';
+import { highlightMessage, HIGHLIGHTS_CHANGED } from './word-highlights.js';
 
 const KEY = 'st_copy_blocks';
 const defaults = { enabled: true, open: '<<<', close: '>>>' };
@@ -78,6 +79,7 @@ function refresh() {
     try {
         const context = SillyTavern.getContext();
         const config = settings();
+        const highlights = context.extensionSettings.stcb_assistant?.highlights ?? [];
         for (const element of chatElement.querySelectorAll('.mes[mesid]')) {
             const target = element.querySelector('.mes_text');
             const id = Number(element.getAttribute('mesid'));
@@ -86,12 +88,17 @@ function refresh() {
             if (element.querySelector('.edit_textarea')) continue;
             const signature = JSON.stringify([message.mes, message.name, message.is_user, message.is_system, config]);
             const old = rendered.get(target);
-            if (old?.signature === signature && old.html === target.innerHTML) continue;
+            if (old?.signature === signature && old.html === target.innerHTML) {
+                highlightMessage(target, highlights);
+                old.html = target.innerHTML;
+                continue;
+            }
             const parts = config.enabled ? splitBlocks(message.mes, config.open, config.close) : [];
             const format = text => context.messageFormatting(text, message.name, message.is_system, message.is_user, id);
             if (!parts.some(part => part.type === 'block')) {
                 if (old) target.innerHTML = format(message.mes);
                 rendered.delete(target);
+                highlightMessage(target, highlights);
                 continue;
             }
             const fragment = document.createDocumentFragment();
@@ -105,6 +112,7 @@ function refresh() {
                 }
             }
             target.replaceChildren(fragment);
+            highlightMessage(target, highlights);
             rendered.set(target, { signature, html: target.innerHTML });
         }
     } finally {
@@ -122,6 +130,7 @@ function initialize() {
     initializeSettingsAssistant();
     initializeNamedChats();
     if (document.querySelector('#stcb-settings')) return;
+    document.addEventListener(HIGHLIGHTS_CHANGED, scheduleRefresh);
     const container = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
     if (!container) return;
     const panel = document.createElement('details');
