@@ -105,3 +105,22 @@
 .stcb-assistant .text_pole { background: #15161a; color: #ececf1; border-color: #555866; }
 .stcb-assistant .menu_button { background: #353844; color: #ececf1; border-color: #606575; }
 .stcb-assistant button:disabled { opacity: 0.5; cursor: wait; }
+
+.stcb-assistant-page-body { margin: 0; background: #17181c; color: #ececf1; font: 15px/1.5 system-ui, sans-serif; }
+.stcb-assistant-page-body * { box-sizing: border-box; }
+.stcb-assistant-page-body #stcb-assistant-connection-status { padding: 16px; }
+.stcb-assistant-page-body #stcb-assistant-root[inert] { opacity: 0.5; }
+.stcb-assistant-page {
+    width: min(1100px, 100%);
+    min-height: 100dvh;
+    max-height: none;
+    margin: 0 auto;
+    border: 0;
+    border-radius: 0;
+}
+.stcb-assistant-page .stcb-assistant-history { height: 48vh; }
+.stcb-assistant-page .text_pole { width: 100%; padding: 8px; border: 1px solid #555866; border-radius: 5px; }
+.stcb-assistant-page .stcb-assistant-tools input { width: 100px; }
+.stcb-assistant-page .menu_button { padding: 8px 12px; border: 1px solid #606575; border-radius: 6px; cursor: pointer; font: inherit; }
+.stcb-assistant-page label { display: block; }
+.stcb-assistant-page button:focus-visible, .stcb-assistant-page summary:focus-visible { outline: 2px solid #92b4fa; outline-offset: 2px; }

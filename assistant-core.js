@@ -1,5 +1,19 @@
 export const ASSISTANT_KEY = 'stcb_assistant';
 export const THEME_STYLE_ID = 'stcb-assistant-theme';
+
+// Reopen only theme proposals whose effects are no longer present.
+export function reopenThemeProposals(state, resetAll = false) {
+    for (const entry of state.history) {
+        for (const proposal of entry.actions ?? []) {
+            if (proposal.action.type !== 'theme' || proposal.status !== 'applied') continue;
+            const stillApplied = Object.entries(proposal.action.data).every(([key, value]) => state.theme[key] === value);
+            if (resetAll || !stillApplied) {
+                proposal.status = 'pending';
+                proposal.result = 'Оформление отменено. Можно применить снова или отклонить.';
+            }
+        }
+    }
+}
 const CHARACTER_FIELDS = ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes'];
 const COLORS = { background: '--SmartThemeBlurTintColor', text: '--SmartThemeBodyColor', accent: '--SmartThemeQuoteColor', border: '--SmartThemeBorderColor' };
 const RANGES = { fontSize: [12, 28], chatWidth: [40, 100], radius: [0, 32] };

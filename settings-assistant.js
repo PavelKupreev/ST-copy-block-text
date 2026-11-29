@@ -1,4 +1,4 @@
-import { assistantState, requestAssistant, validateAction, applyAssistantAction, renderAssistantTheme } from './assistant-core.js';
+import { assistantState, requestAssistant, validateAction, applyAssistantAction, renderAssistantTheme, reopenThemeProposals } from './assistant-core.js';
 
 function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
@@ -21,6 +21,10 @@ export function initializeSettingsAssistant() {
     const container = document.querySelector('#extensions_settings2') ?? document.querySelector('#extensions_settings');
     if (!container) return;
     const context = () => SillyTavern.getContext();
+    const hostDocument = document;
+    const hostWindow = document.defaultView;
+    const pageUrl = new URL('./assistant.html', import.meta.url).href;
+    let assistantWindow;
     const state = assistantState(context());
     let requestPending = false;
     let actionPending = false;
@@ -31,8 +35,10 @@ export function initializeSettingsAssistant() {
     catch (error) { console.warn('[ST assistant] Invalid saved theme', error); }
 
     function resetTheme() {
+        if (actionPending) return;
         state.previousTheme = structuredClone(state.theme);
         state.theme = {};
+        reopenThemeProposals(state, true);
         renderAssistantTheme(state, document);
         persist();
         view?.render();
@@ -43,6 +49,9 @@ export function initializeSettingsAssistant() {
     panel.append(node('summary', 'AI-помощник SillyTavern'));
     panel.append(node('p', 'Обсуждайте оформление, создавайте персонажей и свои функции. Изменения применяются только по кнопке.'));
     panel.append(button('Открыть помощника', open), button('Сбросить оформление помощника', resetTheme));
+    const launchStatus = node('p');
+    launchStatus.setAttribute('role', 'status');
+    panel.append(launchStatus);
     container.append(panel);
     const menuAnchor = document.querySelector('#option_select_chat');
     if (menuAnchor) {
@@ -59,13 +68,42 @@ export function initializeSettingsAssistant() {
     }
 
     function open() {
-        if (dialog?.open) { dialog.focus(); return; }
-        dialog = node('dialog', '', 'stcb-dialog stcb-assistant');
+        if (assistantWindow && !assistantWindow.closed) { assistantWindow.focus(); return; }
+        assistantWindow = hostWindow.open(pageUrl, '_blank');
+        launchStatus.textContent = assistantWindow ? '' : 'Браузер заблокировал новую вкладку. Разрешите всплывающие окна для SillyTavern и нажмите ещё раз.';
+        if (!assistantWindow) { panel.open = true; panel.scrollIntoView?.({ block: 'nearest' }); }
+    }
+
+    // The separate page uses the original ST instance for settings and model requests.
+    // This avoids loading a second ST instance and overwriting settings from two tabs.
+    hostWindow.__stcbAssistantPage = {
+        attach(childWindow) {
+            if (childWindow.opener !== hostWindow || childWindow.location.href !== pageUrl) return false;
+            assistantWindow = childWindow;
+            mount(childWindow.document);
+            return true;
+        },
+    };
+
+    function mount(document) {
+        function node(tag, text = '', className = '') {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            element.className = className;
+            return element;
+        }
+        function button(label, handler) {
+            const element = node('button', label, 'menu_button');
+            element.type = 'button';
+            element.addEventListener('click', handler);
+            return element;
+        }
+        dialog = node('main', '', 'stcb-dialog stcb-assistant stcb-assistant-page');
         dialog.id = 'stcb-assistant-dialog';
         const openedDialog = dialog;
         dialog.setAttribute('aria-label', 'AI-помощник SillyTavern');
         const header = node('div', '', 'stcb-dialog-header');
-        header.append(node('h3', 'AI-помощник'), button('Закрыть', () => dialog.close()));
+        header.append(node('h3', 'AI-помощник'), button('Закрыть', () => document.defaultView.close()));
         const connection = node('p', '', 'stcb-assistant-connection');
         const history = node('div', '', 'stcb-assistant-history');
         history.setAttribute('role', 'log');
@@ -76,7 +114,8 @@ export function initializeSettingsAssistant() {
             if (state.previousTheme === null) return;
             state.theme = state.previousTheme;
             state.previousTheme = null;
-            renderAssistantTheme(state, document);
+            reopenThemeProposals(state);
+            renderAssistantTheme(state, hostDocument);
             persist();
             render();
         });
@@ -104,14 +143,13 @@ export function initializeSettingsAssistant() {
         const controls = node('div', '', 'stcb-assistant-tools');
         controls.append(lengthLabel, send);
         dialog.append(header, connection, tools, functions, history, label, controls, status);
-        document.body.append(dialog);
-        dialog.addEventListener('close', () => {
+        document.getElementById('stcb-assistant-root').replaceChildren(dialog);
+        document.defaultView.addEventListener('pagehide', () => {
             openedDialog.remove();
             if (dialog === openedDialog) view = null;
         }, { once: true });
         view = { render, status };
         render();
-        dialog.showModal();
         input.focus();
 
         function render() {
@@ -168,7 +206,7 @@ export function initializeSettingsAssistant() {
                     persist();
                     render();
                     try {
-                        proposal.result = await applyAssistantAction(action, context(), state, document);
+                        proposal.result = await applyAssistantAction(action, context(), state, hostDocument);
                         proposal.status = 'applied';
                     } catch (error) {
                         proposal.status = 'failed';
@@ -205,7 +243,7 @@ export function initializeSettingsAssistant() {
                 const run = button('Выполнить в текущем чате', async () => {
                     if (actionPending || requestPending) return;
                     const current = context();
-                    if (document.body.dataset.generating === 'true') { output.textContent = 'Дождитесь конца генерации в чате.'; return; }
+                    if (hostDocument.body.dataset.generating === 'true') { output.textContent = 'Дождитесь конца генерации в чате.'; return; }
                     if (!current.chatId) { output.textContent = 'Сначала откройте чат для выполнения функции.'; return; }
                     if (typeof current.executeSlashCommandsWithOptions !== 'function') { output.textContent = 'В этой версии ST нет API запуска STscript.'; return; }
                     actionPending = true;
@@ -232,7 +270,7 @@ export function initializeSettingsAssistant() {
 
         async function sendMessage() {
             if (requestPending || actionPending || !input.value.trim()) return;
-            if (document.body.dataset.generating === 'true') { status.textContent = 'Дождитесь конца ответа в RP-чате.'; return; }
+            if (hostDocument.body.dataset.generating === 'true') { status.textContent = 'Дождитесь конца ответа в RP-чате.'; return; }
             const limit = Number(length.value);
             if (!Number.isInteger(limit) || limit < 256 || limit > 8192) { status.textContent = 'Максимум токенов: целое число от 256 до 8192.'; return; }
             state.responseLength = limit;
