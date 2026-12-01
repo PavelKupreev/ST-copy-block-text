@@ -3,17 +3,20 @@ const cache = new WeakMap();
 
 export function validateHighlight(rule) {
     if (!rule || typeof rule !== 'object' || Array.isArray(rule)
-        || Object.keys(rule).some(key => !['text', 'color', 'caseSensitive', 'wholeWord', 'enabled', 'regex'].includes(key))) throw new Error('Некорректные параметры подсветки.');
+        || Object.keys(rule).some(key => !['text', 'color', 'caseSensitive', 'wholeWord', 'enabled', 'regex', 'background', 'bold', 'italic', 'underline', 'priority', 'group', 'chatId', 'persona'].includes(key))) throw new Error('Некорректные параметры подсветки.');
     if (typeof rule.text !== 'string' || !rule.text.trim() || rule.text.length > 200) throw new Error('Слово или фраза: от 1 до 200 символов.');
     if (typeof rule.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(rule.color)) throw new Error('Цвет подсветки: #RRGGBB.');
-    for (const key of ['caseSensitive', 'wholeWord', 'enabled', 'regex']) {
+    for (const key of ['caseSensitive', 'wholeWord', 'enabled', 'regex', 'bold', 'italic', 'underline']) {
         if (rule[key] !== undefined && typeof rule[key] !== 'boolean') throw new Error(`${key}: требуется true или false.`);
     }
     if (rule.regex) {
         try { new RegExp(rule.text, rule.caseSensitive ? 'gu' : 'giu'); }
         catch (error) { throw new Error(`Ошибка регулярного выражения: ${error.message}`); }
     }
-    return { text: rule.text, color: rule.color, regex: rule.regex ?? false, caseSensitive: rule.caseSensitive ?? false, wholeWord: rule.wholeWord ?? !rule.regex, enabled: rule.enabled ?? true };
+    if (rule.background && !/^#[0-9a-f]{6}$/i.test(rule.background)) throw new Error('Фон: #RRGGBB или пустая строка.');
+    if (rule.priority !== undefined && (!Number.isInteger(rule.priority) || Math.abs(rule.priority) > 1000)) throw new Error('Приоритет: целое число -1000..1000.');
+    for (const key of ['group', 'chatId', 'persona']) if (rule[key] !== undefined && (typeof rule[key] !== 'string' || rule[key].length > 200)) throw new Error(`${key}: строка до 200 символов.`);
+    return { ...rule, text: rule.text, color: rule.color, regex: rule.regex ?? false, caseSensitive: rule.caseSensitive ?? false, wholeWord: rule.wholeWord ?? !rule.regex, enabled: rule.enabled ?? true };
 }
 
 export function sameHighlightRule(a, b) {
@@ -35,13 +38,15 @@ export function notifyHighlights(document) {
     document.dispatchEvent(new document.defaultView.Event(HIGHLIGHTS_CHANGED));
 }
 
-export function highlightMatches(text, rules) {
+export function highlightMatches(text, rules, scope = {}) {
     const matches = [];
     const word = char => char !== undefined && /[\p{L}\p{N}\p{M}_]/u.test(char);
     for (const [order, raw] of rules.entries()) {
         let rule;
         try { rule = validateHighlight(raw); } catch { continue; }
         if (!rule.enabled) continue;
+        if (rule.chatId && rule.chatId !== scope.chatId) continue;
+        if (rule.persona && rule.persona !== scope.persona) continue;
         const pattern = new RegExp(rule.regex ? rule.text : rule.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), rule.caseSensitive ? 'gu' : 'giu');
         for (const match of text.matchAll(pattern)) {
             // Anchors/lookarounds may match an empty string: there is nothing to paint.
@@ -51,21 +56,24 @@ export function highlightMatches(text, rules) {
             const before = Array.from(text.slice(Math.max(0, start - 2), start)).at(-1);
             const after = Array.from(text.slice(end, end + 2))[0];
             if (rule.wholeWord && (word(before) || word(after))) continue;
-            matches.push({ start, end, color: rule.color, order });
+            matches.push({ start, end, color: rule.color, order, priority: rule.priority ?? 0, background: rule.background, bold: rule.bold, italic: rule.italic, underline: rule.underline });
         }
     }
-    matches.sort((a, b) => a.start - b.start || b.end - a.end || a.order - b.order);
-    let end = 0;
-    return matches.filter(match => {
-        if (match.start < end) return false;
-        end = match.end;
-        return true;
-    });
+    matches.sort((a, b) => b.priority - a.priority || a.start - b.start || b.end - a.end || a.order - b.order);
+    const selected = [];
+    for (const match of matches) {
+        let low = 0, high = selected.length;
+        while (low < high) { const middle = (low + high) >>> 1; if (selected[middle].start < match.start) low = middle + 1; else high = middle; }
+        if (low > 0 && selected[low - 1].end > match.start) continue;
+        if (low < selected.length && selected[low].start < match.end) continue;
+        selected.splice(low, 0, match);
+    }
+    return selected;
 }
 
 /** Decorate visible message text without reformatting HTML, links or chat data. */
-export function highlightMessage(target, rules) {
-    const signature = JSON.stringify(rules);
+export function highlightMessage(target, rules, scope = {}) {
+    const signature = JSON.stringify([rules, scope]);
     const old = cache.get(target);
     if (old?.signature === signature && old.html === target.innerHTML) return;
     for (const mark of target.querySelectorAll('span[data-stcb-highlight]')) mark.replaceWith(...mark.childNodes);
@@ -88,7 +96,7 @@ export function highlightMessage(target, rules) {
     visit(target);
     flush();
     for (const nodes of runs) {
-        const matches = highlightMatches(nodes.map(node => node.data).join(''), rules);
+        const matches = highlightMatches(nodes.map(node => node.data).join(''), rules, scope);
         if (!matches.length) continue;
         let offset = 0;
         for (const node of nodes) {
@@ -104,6 +112,10 @@ export function highlightMessage(target, rules) {
                     const span = document.createElement('span');
                     span.dataset.stcbHighlight = '';
                     span.style.setProperty('color', match.color, 'important');
+                    if (match.background) span.style.setProperty('background-color', match.background, 'important');
+                    if (match.bold) span.style.setProperty('font-weight', 'bold', 'important');
+                    if (match.italic) span.style.setProperty('font-style', 'italic', 'important');
+                    if (match.underline) span.style.setProperty('text-decoration', 'underline', 'important');
                     span.textContent = value.slice(start, end);
                     fragment.append(span);
                     cursor = end;

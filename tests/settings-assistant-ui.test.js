@@ -45,6 +45,22 @@ async function ask(document, message = 'Увеличь шрифт') {
     await settle();
 }
 
+test('assistant chats switch independently and switching is locked during a request', async t => {
+    const { document, state, context } = setup(t);
+    await ask(document, 'First chat'); const first = state.activeChatId;
+    click(document, 'Новый чат помощника'); assert.equal(state.history.length, 0);
+    const second = state.activeChatId;
+    document.querySelector('[aria-label="Название чата помощника"]').value = 'Other'; click(document, 'Переименовать');
+    assert.equal(state.chats[1].name, 'Other');
+    let resolve; context.generateRaw = () => new Promise(done => { resolve = done; });
+    document.querySelector('.stcb-assistant-input').value = 'Second chat'; click(document, 'Отправить');
+    assert.equal(document.querySelector('[aria-label="Чаты помощника"]').disabled, true);
+    click(document, 'Новый чат помощника'); assert.equal(state.activeChatId, second);
+    resolve('{"message":"Second answer","actions":[]}'); await settle();
+    const select = document.querySelector('[aria-label="Чаты помощника"]'); select.value = first; select.dispatchEvent(new document.defaultView.Event('change'));
+    assert.equal(state.history[0].content, 'First chat'); assert.ok(!document.querySelector('.stcb-assistant-history').textContent.includes('Second answer'));
+});
+
 test('response waits for explicit apply, edits parameters, persists history, undo restores theme', async t => {
     const { document, hostDocument, state, context } = setup(t);
     initializeSettingsAssistant();

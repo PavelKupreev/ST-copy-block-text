@@ -1,6 +1,8 @@
 import { assistantState, requestAssistant, validateAction, applyAssistantAction, renderAssistantTheme, reopenThemeProposals } from './assistant-core.js';
 import { HIGHLIGHTS_CHANGED, notifyHighlights } from './word-highlights.js';
 import { renderHighlightControls } from './highlight-controls.js';
+import { activeAssistantChat, newAssistantChat, deleteAssistantChat, allAssistantEntries } from './assistant-chats.js';
+import { uploadCharacterAvatar, executeAssistantFunction } from './assistant-actions.js';
 
 function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
@@ -32,6 +34,14 @@ export function initializeSettingsAssistant() {
     let actionPending = false;
     let dialog;
     let view;
+    let focusFunction;
+    function onHotkey(event) {
+        if (!event.ctrlKey || !event.altKey || event.shiftKey || event.repeat) return;
+        const item = state.functions.find(item => item.hotkey === `Ctrl+Alt+${event.key.toUpperCase()}`);
+        if (!item) return;
+        event.preventDefault(); focusFunction = item.name; open(); view?.revealFunction();
+    }
+    hostDocument.addEventListener('keydown', onHotkey);
     const persist = () => context().saveSettingsDebounced();
     try { renderAssistantTheme(state, document); }
     catch (error) { console.warn('[ST assistant] Invalid saved theme', error); }
@@ -120,6 +130,52 @@ export function initializeSettingsAssistant() {
         const functions = node('details', '', 'stcb-assistant-functions');
         const highlights = node('details', '', 'stcb-assistant-highlights');
         const tools = node('div', '', 'stcb-assistant-tools');
+        const chatTools = node('div', '', 'stcb-assistant-tools');
+        const chats = node('select', '', 'text_pole');
+        chats.setAttribute('aria-label', 'Чаты помощника');
+        const chatName = node('input', '', 'text_pole');
+        chatName.setAttribute('aria-label', 'Название чата помощника');
+        chats.addEventListener('change', () => {
+            if (requestPending || actionPending) return;
+            activeAssistantChat(state).draft = input.value;
+            state.activeChatId = chats.value;
+            input.value = activeAssistantChat(state).draft ?? '';
+            persist(); render();
+        });
+        const createChat = button('Новый чат помощника', () => {
+            if (requestPending || actionPending) return;
+            activeAssistantChat(state).draft = input.value;
+            newAssistantChat(state); input.value = ''; persist(); render();
+        });
+        const renameChat = button('Переименовать', () => {
+            if (requestPending || actionPending || !chatName.value.trim()) return;
+            activeAssistantChat(state).name = chatName.value.trim().slice(0, 120); persist(); render();
+        });
+        const removeChat = button('Удалить этот чат', () => {
+            if (requestPending || actionPending || !document.defaultView.confirm('Удалить переписку этого чата помощника?')) return;
+            deleteAssistantChat(state, state.activeChatId); input.value = activeAssistantChat(state).draft ?? ''; persist(); render();
+        });
+        chatTools.append(chats, chatName, createChat, renameChat, removeChat);
+        const accessLabel = node('label', ' Читать настройки ST и RP-историю (передаются текущей модели; ключи скрываются)');
+        const access = node('input'); access.type = 'checkbox'; access.checked = state.readContext;
+        access.addEventListener('change', () => { state.readContext = access.checked; persist(); });
+        accessLabel.prepend(access);
+        const reads = node('details');
+        const profiles = node('details');
+        profiles.append(node('summary', 'Профили оформления и подсветки'));
+        const profileKind = node('select', '', 'text_pole');
+        for (const [value, text] of [['theme', 'Оформление'], ['highlights', 'Подсветка']]) { const option = node('option', text); option.value = value; profileKind.append(option); }
+        const profileName = node('input', '', 'text_pole'); profileName.placeholder = 'Название профиля'; profileName.setAttribute('aria-label', 'Название профиля');
+        const profileList = node('p'); const profileStatus = node('p');
+        profiles.append(profileList, profileKind, profileName);
+        for (const [operation, label] of [['save', 'Сохранить профиль'], ['load', 'Загрузить профиль'], ['delete', 'Удалить профиль']]) profiles.append(button(label, async () => {
+            if (actionPending || requestPending) return;
+            actionPending = true;
+            try { profileStatus.textContent = await applyAssistantAction({ type: 'profile', title: label, data: { kind: profileKind.value, operation, name: profileName.value.trim() } }, context(), state, hostDocument); }
+            catch (error) { profileStatus.textContent = error.message; }
+            finally { actionPending = false; persist(); render(); }
+        }));
+        profiles.append(profileStatus);
         const undo = button('Отменить оформление', () => {
             if (state.previousTheme === null) return;
             state.theme = state.previousTheme;
@@ -152,20 +208,35 @@ export function initializeSettingsAssistant() {
         const send = button('Отправить', sendMessage);
         const controls = node('div', '', 'stcb-assistant-tools');
         controls.append(lengthLabel, send);
-        dialog.append(header, connection, tools, functions, highlights, history, label, controls, status);
+        dialog.append(header, connection, chatTools, accessLabel, reads, tools, profiles, functions, highlights, history, label, controls, status);
+        input.value = activeAssistantChat(state).draft ?? '';
         document.getElementById('stcb-assistant-root').replaceChildren(dialog);
         document.defaultView.addEventListener('pagehide', () => {
             openedDialog.remove();
             if (dialog === openedDialog) view = null;
         }, { once: true });
-        view = { render, status };
+        function revealFunction() {
+            if (!focusFunction) return;
+            functions.open = true;
+            const block = [...functions.querySelectorAll('[data-function-name]')].find(element => element.dataset.functionName === focusFunction);
+            if (block) { block.querySelector('details').open = true; block.scrollIntoView?.({ block: 'center' }); focusFunction = null; }
+        }
+        document.addEventListener('keydown', onHotkey);
+        view = { render, status, revealFunction };
         render();
+        revealFunction();
         input.focus();
 
         function render() {
             const current = context();
             const provider = current.chatCompletionSettings?.chat_completion_source;
-            connection.textContent = `Текущее подключение: ${current.mainApi ?? 'SillyTavern'}${current.mainApi === 'openai' && provider ? ` / ${provider}` : ''}. Отдельная история помощника; RP-переписка в запрос не включается.`;
+            connection.textContent = `Текущее подключение: ${current.mainApi ?? 'SillyTavern'}${current.mainApi === 'openai' && provider ? ` / ${provider}` : ''}. Отдельная история помощника.`;
+            chats.replaceChildren(...state.chats.map(chat => { const option = node('option', chat.name); option.value = chat.id; return option; }));
+            chats.value = state.activeChatId;
+            profileList.textContent = state.profiles.map(profile => `${profile.kind === 'theme' ? 'Оформление' : 'Подсветка'}: ${profile.name}`).join('; ') || 'Профилей пока нет.';
+            chatName.value = activeAssistantChat(state).name;
+            for (const control of [chats, chatName, createChat, renameChat, removeChat, access]) control.disabled = requestPending || actionPending;
+            reads.replaceChildren(node('summary', 'Что помощник прочитал в последнем запросе'), node('pre', JSON.stringify(activeAssistantChat(state).readLog ?? [], null, 2), 'stcb-assistant-text'));
             send.disabled = clear.disabled = input.disabled = length.disabled = requestPending || actionPending;
             undo.disabled = state.previousTheme === null || actionPending;
             status.textContent = requestPending ? 'Модель готовит ответ… Окно можно закрыть и открыть снова.' : '';
@@ -199,6 +270,9 @@ export function initializeSettingsAssistant() {
             editor.readOnly = proposal.status !== 'pending';
             preview.append(editor);
             section.append(preview);
+            const avatarFile = node('input'); avatarFile.type = 'file'; avatarFile.accept = 'image/png,image/jpeg,image/webp';
+            if (proposal.action.type === 'character_avatar' && proposal.status === 'pending') section.append(node('p', 'Выберите аватар PNG/JPEG/WebP до 10 МБ'), avatarFile);
+            if (proposal.action.type.endsWith('_delete') || proposal.action.data.operation === 'delete') section.append(node('p', 'Удаление необратимо. Проверьте имя и параметры перед применением.'));
             if (proposal.action.type === 'function') section.append(node('small', '«Применить» сохраняет кнопку. Запуск кода — отдельно в «Мои функции». Совпадающее имя заменит сохранённую функцию.'));
             if (proposal.action.type === 'theme') section.append(node('small', `Текущие настройки помощника: ${JSON.stringify(state.theme)}`));
             const result = node('p', proposal.result ?? '', 'stcb-assistant-status');
@@ -209,6 +283,8 @@ export function initializeSettingsAssistant() {
                     let action;
                     try { action = validateAction({ ...proposal.action, data: JSON.parse(editor.value) }); }
                     catch (error) { result.textContent = `Проверьте параметры: ${error.message}`; return; }
+                    const file = avatarFile.files?.[0];
+                    if (action.type === 'character_avatar' && !file) { result.textContent = 'Сначала выберите файл аватара.'; return; }
                     actionPending = true;
                     proposal.action = action;
                     // Persist intent before sending a mutation: interrupted requests are not retried silently.
@@ -217,7 +293,9 @@ export function initializeSettingsAssistant() {
                     persist();
                     render();
                     try {
-                        proposal.result = await applyAssistantAction(action, context(), state, hostDocument);
+                        proposal.result = action.type === 'character_avatar'
+                            ? await uploadCharacterAvatar(action.data.avatar, file, context())
+                            : await applyAssistantAction(action, context(), state, hostDocument);
                         proposal.status = 'applied';
                     } catch (error) {
                         proposal.status = 'failed';
@@ -249,6 +327,12 @@ export function initializeSettingsAssistant() {
                 const code = node('details');
                 code.append(node('summary', 'Код и запуск'));
                 const source = node('pre', item.script, 'stcb-assistant-text');
+                const argumentInputs = {};
+                for (const arg of item.arguments ?? []) {
+                    const field = node('label', arg.label || arg.name);
+                    const value = node('input', '', 'text_pole'); value.value = arg.default ?? '';
+                    argumentInputs[arg.name] = value; field.append(value); code.append(field);
+                }
                 const output = node('p', '', 'stcb-assistant-status');
                 output.setAttribute('role', 'status');
                 const run = button('Выполнить в текущем чате', async () => {
@@ -261,11 +345,11 @@ export function initializeSettingsAssistant() {
                     run.disabled = true;
                     output.textContent = 'Выполняем…';
                     try {
-                        const result = await current.executeSlashCommandsWithOptions(item.script, { handleParserErrors: false, handleExecutionErrors: false });
-                        if (result?.isError || result?.isAborted) throw new Error(result.errorMessage || result.abortReason || 'Выполнение прервано.');
+                        const result = await executeAssistantFunction(item, Object.fromEntries(Object.entries(argumentInputs).map(([key, value]) => [key, value.value])), current);
+                        item.lastError = null;
                         output.textContent = `Готово.${result?.pipe ? ` ${String(result.pipe)}` : ''}`;
-                    } catch (error) { output.textContent = `Ошибка: ${error.message}`; }
-                    finally { actionPending = false; run.disabled = false; }
+                    } catch (error) { item.lastError = { script: item.script, message: error.message }; output.textContent = `Ошибка: ${error.message}`; }
+                    finally { actionPending = false; run.disabled = false; persist(); }
                 });
                 run.disabled = actionPending || requestPending;
                 code.append(source, node('small', 'Команда выполнится в открытом RP-чате. Проверьте код перед запуском.'), run, output);
@@ -275,6 +359,17 @@ export function initializeSettingsAssistant() {
                     persist(); renderFunctions();
                 });
                 block.append(code, remove);
+                block.append(button('Добавить в Quick Reply', () => {
+                    if (requestPending || actionPending) return;
+                    state.history.push({ role: 'assistant', content: 'Проверьте имя набора и подпись кнопки перед экспортом.', actions: [{ status: 'pending', action: { type: 'quick_reply', title: item.name, data: { set: 'ST Assistant', label: item.name, functionName: item.name, operation: 'save' } } }] });
+                    persist(); render();
+                }));
+                block.append(button('Изменить / исправить', () => {
+                    input.value = `Исправь сохранённую функцию, сохрани имя. Предложи изменения, не запускай автоматически.\n${JSON.stringify(item)}`;
+                    input.focus();
+                }));
+                if (item.hotkey) block.append(node('small', `Открыть функцию: ${item.hotkey}`));
+                block.dataset.functionName = item.name;
                 functions.append(block);
             }
         }
@@ -286,7 +381,7 @@ export function initializeSettingsAssistant() {
             if (!Number.isInteger(limit) || limit < 256 || limit > 8192) { status.textContent = 'Максимум токенов: целое число от 256 до 8192.'; return; }
             state.responseLength = limit;
             state.history.push({ role: 'user', content: input.value.trim() });
-            state.history = state.history.slice(-40);
+            activeAssistantChat(state).draft = '';
             input.value = '';
             requestPending = true;
             persist(); render();
@@ -308,7 +403,7 @@ export function initializeSettingsAssistant() {
     }
 
     // A page reload can interrupt an in-flight mutation; don't offer an automatic retry.
-    for (const entry of state.history) {
+    for (const entry of allAssistantEntries(state)) {
         for (const proposal of entry.actions ?? []) {
             if (proposal.status === 'applying') {
                 proposal.status = 'failed';

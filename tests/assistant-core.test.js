@@ -30,6 +30,7 @@ test('rejects invalid colors, unsafe selectors, unknown keys and invalid scripts
 
 test('request uses configured generateRaw with assistant-only context and action outcomes', async () => {
     const { context, state } = setup();
+    state.readContext = false;
     context.chat = [{ mes: 'PRIVATE ROLEPLAY' }];
     context.chatCompletionSettings = { api_key: 'PRIVATE KEY' };
     state.history = [{ role: 'assistant', content: 'Создаю', actions: [{ action: { type: 'theme', title: 'Фон', data: { background: '#000000' } }, status: 'dismissed', result: 'Отклонено' }] }, { role: 'user', content: 'Сделай красиво' }];

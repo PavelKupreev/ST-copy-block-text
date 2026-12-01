@@ -80,6 +80,7 @@ function refresh() {
         const context = SillyTavern.getContext();
         const config = settings();
         const highlights = context.extensionSettings.stcb_assistant?.highlights ?? [];
+        const highlightScope = { chatId: context.chatId, persona: context.name1 };
         for (const element of chatElement.querySelectorAll('.mes[mesid]')) {
             const target = element.querySelector('.mes_text');
             const id = Number(element.getAttribute('mesid'));
@@ -89,7 +90,7 @@ function refresh() {
             const signature = JSON.stringify([message.mes, message.name, message.is_user, message.is_system, config]);
             const old = rendered.get(target);
             if (old?.signature === signature && old.html === target.innerHTML) {
-                highlightMessage(target, highlights);
+                highlightMessage(target, highlights, highlightScope);
                 old.html = target.innerHTML;
                 continue;
             }
@@ -98,7 +99,7 @@ function refresh() {
             if (!parts.some(part => part.type === 'block')) {
                 if (old) target.innerHTML = format(message.mes);
                 rendered.delete(target);
-                highlightMessage(target, highlights);
+                highlightMessage(target, highlights, highlightScope);
                 continue;
             }
             const fragment = document.createDocumentFragment();
@@ -112,7 +113,7 @@ function refresh() {
                 }
             }
             target.replaceChildren(fragment);
-            highlightMessage(target, highlights);
+            highlightMessage(target, highlights, highlightScope);
             rendered.set(target, { signature, html: target.innerHTML });
         }
     } finally {
@@ -164,7 +165,7 @@ function initialize() {
         if (records.some(record => !record.target.parentElement?.closest('.stcb-block'))) scheduleRefresh();
     });
     const { eventSource, event_types } = SillyTavern.getContext();
-    for (const name of ['CHAT_CHANGED', 'USER_MESSAGE_RENDERED', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'GENERATION_ENDED']) {
+    for (const name of ['CHAT_CHANGED', 'PERSONA_CHANGED', 'USER_MESSAGE_RENDERED', 'CHARACTER_MESSAGE_RENDERED', 'MESSAGE_UPDATED', 'MESSAGE_SWIPED', 'MESSAGE_DELETED', 'GENERATION_ENDED']) {
         if (event_types[name]) eventSource.on(event_types[name], scheduleRefresh);
     }
     refresh();
